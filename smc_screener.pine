@@ -1,0 +1,239 @@
+// This work is licensed under a Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0) https://creativecommons.org/licenses/by-nc-sa/4.0/
+// © LuxAlgo - Modified for Multi-Symbol Screener
+
+//@version=5
+indicator('SMC Multi-Symbol Screener [LuxAlgo]', 'SMC Screener', overlay = false, max_labels_count = 500, max_tables_count = 1)
+
+//---------------------------------------------------------------------------------------------------------------------}
+//CONSTANTS & STRINGS & INPUTS
+//---------------------------------------------------------------------------------------------------------------------{
+BULLISH                         = 1
+BEARISH                         = 0
+
+GREEN                           = #089981
+RED                             = #F23645
+BLUE                            = #2157f3
+GRAY                            = #878b94
+
+COLORED                         = 'Colored'
+MONOCHROME                      = 'Monochrome'
+
+ALL                             = 'All'
+BOS                             = 'BOS'
+CHOCH                           = 'CHoCH'
+
+TINY                            = size.tiny
+SMALL                           = size.small
+NORMAL                          = size.normal
+
+SMART_GROUP                     = 'Smart Money Concepts'
+SYMBOLS_GROUP                   = 'Symbol Settings'
+TIMEFRAME_GROUP                 = 'Timeframe Settings'
+DISPLAY_GROUP                   = 'Display Settings'
+
+modeTooltip                     = 'Allows to display historical Structure or only the recent ones'
+styleTooltip                    = 'Indicator color theme'
+showInternalsTooltip            = 'Display internal market structure'
+showStructureTooltip            = 'Display swing market structure'
+
+// Symbol Inputs - 15 symbols minimum
+symbol1  = input.symbol("BINANCE:BTCUSDT", "Symbol 1", group = SYMBOLS_GROUP)
+symbol2  = input.symbol("BINANCE:ETHUSDT", "Symbol 2", group = SYMBOLS_GROUP)
+symbol3  = input.symbol("BINANCE:BNBUSDT", "Symbol 3", group = SYMBOLS_GROUP)
+symbol4  = input.symbol("BINANCE:SOLUSDT", "Symbol 4", group = SYMBOLS_GROUP)
+symbol5  = input.symbol("BINANCE:XRPUSDT", "Symbol 5", group = SYMBOLS_GROUP)
+symbol6  = input.symbol("BINANCE:ADAUSDT", "Symbol 6", group = SYMBOLS_GROUP)
+symbol7  = input.symbol("BINANCE:AVAXUSDT", "Symbol 7", group = SYMBOLS_GROUP)
+symbol8  = input.symbol("BINANCE:DOGEUSDT", "Symbol 8", group = SYMBOLS_GROUP)
+symbol9  = input.symbol("BINANCE:DOTUSDT", "Symbol 9", group = SYMBOLS_GROUP)
+symbol10 = input.symbol("BINANCE:MATICUSDT", "Symbol 10", group = SYMBOLS_GROUP)
+symbol11 = input.symbol("BINANCE:LINKUSDT", "Symbol 11", group = SYMBOLS_GROUP, optional = true)
+symbol12 = input.symbol("BINANCE:UNIUSDT", "Symbol 12", group = SYMBOLS_GROUP, optional = true)
+symbol13 = input.symbol("BINANCE:LTCUSDT", "Symbol 13", group = SYMBOLS_GROUP, optional = true)
+symbol14 = input.symbol("BINANCE:ATOMUSDT", "Symbol 14", group = SYMBOLS_GROUP, optional = true)
+symbol15 = input.symbol("BINANCE:ETCUSDT", "Symbol 15", group = SYMBOLS_GROUP, optional = true)
+
+// Timeframe Input
+screenerTimeframe = input.timeframe("", "Screener Timeframe", group = TIMEFRAME_GROUP, tooltip = "Leave empty for chart timeframe")
+
+// Display Settings
+showInternalStructure = input(true, "Show Internal Structure", group = DISPLAY_GROUP, tooltip = showInternalsTooltip)
+showSwingStructure    = input(true, "Show Swing Structure", group = DISPLAY_GROUP, tooltip = showStructureTooltip)
+tablePositionInput    = input.string("Top Right", "Table Position", group = DISPLAY_GROUP, options = ["Top Right", "Top Left", "Bottom Right", "Bottom Left"])
+textSizeInput         = input.string("Small", "Text Size", group = DISPLAY_GROUP, options = ["Tiny", "Small", "Normal"])
+
+//---------------------------------------------------------------------------------------------------------------------}
+//HELPER FUNCTIONS
+//---------------------------------------------------------------------------------------------------------------------{
+
+// Convert position string to table position
+getPosition() =>
+    switch tablePositionInput
+        "Top Right" => position.top_right
+        "Top Left" => position.top_left
+        "Bottom Right" => position.bottom_right
+        "Bottom Left" => position.bottom_left
+
+// Convert text size string to size
+getTextSize() =>
+    switch textSizeInput
+        "Tiny" => size.tiny
+        "Small" => size.small
+        "Normal" => size.normal
+
+// Get pivot high/low
+getPivotHigh(src, len) =>
+    ph = ta.pivothigh(src, len, len)
+    ph
+
+getPivotLow(src, len) =>
+    pl = ta.pivotlow(src, len, len)
+    pl
+
+//---------------------------------------------------------------------------------------------------------------------}
+//SMC LOGIC FUNCTION (Simplified for Screener)
+//---------------------------------------------------------------------------------------------------------------------{
+getSMCData(sym, tf) =>
+    // Request data from another symbol/timeframe
+    [open_, high_, low_, close_] = request.security(sym, tf, [open, high, low, close])
+    
+    // Calculate swings
+    swingLength = 5
+    ph = request.security(sym, tf, ta.pivothigh(high, swingLength, swingLength))
+    pl = request.security(sym, tf, ta.pivotlow(low, swingLength, swingLength))
+    
+    // Track swing points
+    var float lastSwingHigh = na
+    var float lastSwingLow = na
+    var int swingBias = 0
+    
+    if not na(ph)
+        lastSwingHigh := ph
+    if not na(pl)
+        lastSwingLow := pl
+    
+    // Simple trend detection based on swing highs/lows
+    bullishBOS = false
+    bearishBOS = false
+    bullishCHoCH = false
+    bearishCHoCH = false
+    
+    // Detect BOS (Break of Structure)
+    if close_ > lastSwingHigh and not na(lastSwingHigh)
+        if swingBias <= 0
+            bullishCHoCH := true
+        else
+            bullishBOS := true
+        swingBias := 1
+        lastSwingHigh := na
+        
+    if close_ < lastSwingLow and not na(lastSwingLow)
+        if swingBias >= 0
+            bearishCHoCH := true
+        else
+            bearishBOS := true
+        swingBias := -1
+        lastSwingLow := na
+    
+    // Current bias
+    currentBias = swingBias
+    
+    [bullishBOS, bearishBOS, bullishCHoCH, bearishCHoCH, currentBias]
+
+//---------------------------------------------------------------------------------------------------------------------}
+//MAIN CALCULATION
+//---------------------------------------------------------------------------------------------------------------------{
+
+// Array to store all symbols
+symbols = array.new<string>()
+array.push(symbols, syminfo.tickerid(symbol1))
+array.push(symbols, syminfo.tickerid(symbol2))
+array.push(symbols, syminfo.tickerid(symbol3))
+array.push(symbols, syminfo.tickerid(symbol4))
+array.push(symbols, syminfo.tickerid(symbol5))
+array.push(symbols, syminfo.tickerid(symbol6))
+array.push(symbols, syminfo.tickerid(symbol7))
+array.push(symbols, syminfo.tickerid(symbol8))
+array.push(symbols, syminfo.tickerid(symbol9))
+array.push(symbols, syminfo.tickerid(symbol10))
+
+// Add optional symbols if they are set
+if not na(symbol11)
+    array.push(symbols, syminfo.tickerid(symbol11))
+if not na(symbol12)
+    array.push(symbols, syminfo.tickerid(symbol12))
+if not na(symbol13)
+    array.push(symbols, syminfo.tickerid(symbol13))
+if not na(symbol14)
+    array.push(symbols, syminfo.tickerid(symbol14))
+if not na(symbol15)
+    array.push(symbols, syminfo.tickerid(symbol15))
+
+// Determine timeframe
+useTF = screenerTimeframe == "" ? timeframe.period : screenerTimeframe
+
+// Arrays to store results
+bullBOSArray = array.new<bool>()
+bearBOSArray = array.new<bool>()
+bullCHoCHArray = array.new<bool>()
+bearCHoCHArray = array.new<bool>()
+biasArray = array.new<int>()
+
+// Loop through symbols and get SMC data
+for i = 0 to array.size(symbols) - 1
+    sym = array.get(symbols, i)
+    [bullBOS, bearBOS, bullCHoCH, bearCHoCH, bias] = getSMCData(sym, useTF)
+    
+    array.push(bullBOSArray, bullBOS)
+    array.push(bearBOSArray, bearBOS)
+    array.push(bullCHoCHArray, bullCHoCH)
+    array.push(bearCHoCHArray, bearCHoCH)
+    array.push(biasArray, bias)
+
+//---------------------------------------------------------------------------------------------------------------------}
+//TABLE DISPLAY
+//---------------------------------------------------------------------------------------------------------------------{
+
+// Create table
+var table smcTable = table.new(getPosition(), 6, array.size(symbols) + 1, bgcolor = color.black, border_width = 1)
+
+if barstate.islast
+    // Header row
+    table.cell(smcTable, 0, 0, "Symbol", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    table.cell(smcTable, 1, 0, "Bias", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    table.cell(smcTable, 2, 0, "Bull BOS", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    table.cell(smcTable, 3, 0, "Bear BOS", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    table.cell(smcTable, 4, 0, "Bull CHoCH", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    table.cell(smcTable, 5, 0, "Bear CHoCH", bgcolor = GRAY, text_color = color.white, text_size = getTextSize())
+    
+    // Data rows
+    for i = 0 to array.size(symbols) - 1
+        symName = str.substring(array.get(symbols, i), str.pos(array.get(symbols, i), ":") + 1)
+        
+        bias = array.get(biasArray, i)
+        bullBOS = array.get(bullBOSArray, i)
+        bearBOS = array.get(bearBOSArray, i)
+        bullCHoCH = array.get(bullCHoCHArray, i)
+        bearCHoCH = array.get(bearCHoCHArray, i)
+        
+        // Bias color
+        biasColor = bias > 0 ? GREEN : bias < 0 ? RED : GRAY
+        biasText = bias > 0 ? "BULL" : bias < 0 ? "BEAR" : "NEUTRAL"
+        
+        table.cell(smcTable, 0, i + 1, symName, bgcolor = color.navy, text_color = color.white, text_size = getTextSize())
+        table.cell(smcTable, 1, i + 1, biasText, bgcolor = biasColor, text_color = color.white, text_size = getTextSize())
+        table.cell(smcTable, 2, i + 1, bullBOS ? "✓" : " ", bgcolor = bullBOS ? GREEN : color.black, text_color = bullBOS ? color.white : color.gray, text_size = getTextSize())
+        table.cell(smcTable, 3, i + 1, bearBOS ? "✓" : " ", bgcolor = bearBOS ? RED : color.black, text_color = bearBOS ? color.white : color.gray, text_size = getTextSize())
+        table.cell(smcTable, 4, i + 1, bullCHoCH ? "✓" : " ", bgcolor = bullCHoCH ? GREEN : color.black, text_color = bullCHoCH ? color.white : color.gray, text_size = getTextSize())
+        table.cell(smcTable, 5, i + 1, bearCHoCH ? "✓" : " ", bgcolor = bearCHoCH ? RED : color.black, text_color = bearCHoCH ? color.white : color.gray, text_size = getTextSize())
+
+//---------------------------------------------------------------------------------------------------------------------}
+//ALERTS
+//---------------------------------------------------------------------------------------------------------------------{
+// Simple alert condition for any signal
+alertCondition = false
+for i = 0 to array.size(symbols) - 1
+    if array.get(bullBOSArray, i) or array.get(bearBOSArray, i) or array.get(bullCHoCHArray, i) or array.get(bearCHoCHArray, i)
+        alertCondition := true
+
+alertcondition(alertCondition, title="SMC Signal Detected", message="A SMC signal has been detected on one of the monitored symbols")
